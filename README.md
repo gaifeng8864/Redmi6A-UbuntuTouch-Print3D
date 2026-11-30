@@ -35,7 +35,8 @@
 
 本项目基于 **GNU General Public License v3.0 (GPL-3.0-or-later)** 开源。
 
-# Redmi 6A (cactus) Ubuntu Touch Print3D
+
+## English Instructions
 
 An open-source project for a 3D printing control terminal based on Ubuntu Touch, designed specifically for the **Xiaomi Redmi 6A (`cactus` / MT6765 / ARM64)** and featuring the full Klipper software suite (**Milestone v2.1**).
 
