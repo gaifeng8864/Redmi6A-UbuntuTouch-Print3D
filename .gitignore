@@ -1,0 +1,13 @@
+*.zip
+*.img*
+*.tar.gz
+*.ko
+*.bak*
+*.log
+*access.json
+*.key
+*.pub
+printer.cfg
+*.nmconnection
+__pycache__/
+.DS_Store
