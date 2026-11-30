@@ -1,0 +1,12 @@
+[Unit]
+Description=Print3D battery UI SoC bridge
+After=repowerd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/print3d-ks-platform/root-bridge.py --battery-soc-only
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

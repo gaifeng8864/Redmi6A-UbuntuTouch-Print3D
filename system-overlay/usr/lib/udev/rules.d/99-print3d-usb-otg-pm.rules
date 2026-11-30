@@ -1,0 +1,8 @@
+# Print3D Redmi 6A: Prevent USB Host root-hub/OTG/UVC autosuspend, use low-latency deadline scheduler on eMMC,
+# wake crowsnest.service immediately when a USB video4linux camera is attached,
+# and stop crowsnest.service cleanly when the camera is unplugged.
+ACTION=="add|change", SUBSYSTEM=="usb", TEST=="power/control", ATTR{power/control}="on"
+ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", RUN+="/bin/sh -c 'test -w /sys$DEVPATH/../power/control && echo on > /sys$DEVPATH/../power/control || true'"
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk0", ATTR{queue/scheduler}="deadline"
+ACTION=="add", SUBSYSTEM=="video4linux", KERNEL=="video[0-9]*", TAG+="systemd", ENV{SYSTEMD_WANTS}="crowsnest.service", RUN+="/bin/sh -c 'for p in /sys/bus/usb/devices/*/power/control; do echo on > $p 2>/dev/null || true; done'"
+ACTION=="remove", SUBSYSTEM=="video4linux", KERNEL=="video[0-9]*", RUN+="/bin/systemctl --no-block stop crowsnest.service"

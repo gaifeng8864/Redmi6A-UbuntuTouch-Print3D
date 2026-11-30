@@ -1,0 +1,29 @@
+{
+  "milestone": "v2.1-universal-clean-usb-serial",
+  "partitions": {
+    "boot": {
+      "raw_bytes": 67108864,
+      "raw_sha256": "c12475ee73492fb5144614151711c0f750c223ddd9ca70b3693695e4c192eb2d"
+    },
+    "vendor": {
+      "raw_bytes": 805306368,
+      "raw_sha256": "5489b3fb209514e4f95572f490a105174615a922f47c569e146194ed1005fd56",
+      "gz_bytes": 138378613,
+      "gz_sha256": "4d3ed93c5f308663c5374eeb1c6b5f3d08a9ee99efdeeb862a66e5e2a9393fe5"
+    },
+    "system": {
+      "raw_bytes": 2684354560,
+      "raw_sha256": "2a29acb19eaec1136123e99079d079d9eb931b7a9d486925c9b71149d3e017c4",
+      "gz_bytes": 878492990,
+      "gz_sha256": "2f1f842497db6473105d13da1ddf458f7bc6041018fe778783c34495063f75a6"
+    }
+  },
+  "userdata": {
+    "bytes": 572798392,
+    "sha256": "41cf2be6e27df4cb9b548a513adeb0b236ea02cb2388b241aaede9a6a68834fd",
+    "members": 41035
+  },
+  "zip_name": "UbuntuTouch-Redmi6A-Print3D-TWRP-v2.1.zip",
+  "zip_bytes": 1607655214,
+  "zip_sha256": "69cae7b5b2fd3d96a0782d1a4313ececf1ed9d359b5f3d5db4b0178ca25fc49d"
+}

@@ -1,0 +1,4 @@
+# Apply after the legacy Android ttyACM0/ttyUSB0 radio ownership rule.
+# Native 60-serial.rules provides serial/by-id and serial/by-path naming.
+ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", OWNER="root", GROUP="dialout", MODE="0660"
+ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyUSB[0-9]*", OWNER="root", GROUP="dialout", MODE="0660"
