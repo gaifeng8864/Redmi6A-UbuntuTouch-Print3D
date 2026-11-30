@@ -1,0 +1,135 @@
+#!/usr/bin/python3
+"""One-shot admission for the native Halium persistent root overlay."""
+import argparse
+import json
+import os
+import re
+import stat
+import subprocess
+from pathlib import Path
+
+BASE_ID = 'print3d-platform-20261104-dfda86ca'
+SYSTEM_UUID = '956c3bab-dddf-423a-bb00-92d5dfe8bacb'
+STATE = Path('/userdata/print3d-platform/state/overlay-baseline.json')
+DIRECTORIES = ('rootfs-overlay', 'rootfs-overlay-workdir')
+MARKERS = ('/.writable_image_overlay', '/.writable_image')
+UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.I)
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def mount_rows(text):
+    result = []
+    for line in text.splitlines():
+        row = line.split()
+        sep = row.index('-')
+        result.append(dict(device=row[2], point=row[4], options=row[5].split(','),
+                           kind=row[sep + 1], source=row[sep + 2],
+                           super_options=row[sep + 3].split(',')))
+    return result
+
+
+def single_mount(rows, point):
+    matches = [row for row in rows if row['point'] == point]
+    require(len(matches) == 1, 'ambiguous mount: ' + point)
+    return matches[0]
+
+
+def safe_path(path, directory=False, mode=None):
+    p = Path(path)
+    require(p.resolve(strict=True) == p, 'symlink in protected path: ' + str(p))
+    s = p.lstat()
+    require(stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode),
+            'unexpected file type: ' + str(p))
+    require(s.st_uid == 0 and s.st_gid == 0 and not s.st_mode & 0o022,
+            'unsafe ownership/mode: ' + str(p))
+    if mode is not None:
+        require(stat.S_IMODE(s.st_mode) == mode, 'unexpected mode: ' + str(p))
+    return s
+
+
+def classify_root(root, marker_presence):
+    if root['kind'] == 'ext4' and 'ro' in root['options'] and not any(marker_presence):
+        return 'factory_readonly_skip'
+    require(root['kind'] == 'overlay', 'refuse physical or unknown root remount')
+    require(all(marker_presence), 'both native overlay markers are required')
+    opts = dict(x.split('=', 1) for x in root['super_options'] if '=' in x)
+    require(opts.get('lowerdir') == '/halium-system', 'unexpected lowerdir')
+    pairs = [('/tmpmnt/rootfs-overlay', '/tmpmnt/rootfs-overlay-workdir'),
+             ('/userdata/rootfs-overlay', '/userdata/rootfs-overlay-workdir')]
+    require((opts.get('upperdir'), opts.get('workdir')) in pairs,
+            'unexpected upper/work pair')
+    require(('ro' in root['options']) != ('rw' in root['options']),
+            'ambiguous root access mode')
+    return 'native_userdata_overlay'
+
+
+def uuid_of(device):
+    return subprocess.check_output(['/sbin/blkid', '-p', '-s', 'UUID', '-o', 'value',
+                                    device], text=True, timeout=5).strip()
+
+
+def inspect():
+    rows = mount_rows(Path('/proc/self/mountinfo').read_text())
+    root = single_mount(rows, '/')
+    presence = [Path(p).exists() or Path(p).is_symlink() for p in MARKERS]
+    decision = classify_root(root, presence)
+    result = dict(boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                  decision=decision, root=root, base_id=BASE_ID)
+    if decision == 'factory_readonly_skip':
+        return result
+    for p in MARKERS:
+        require(safe_path(p, mode=0o644).st_size == 0, 'nonempty overlay marker')
+    data = single_mount(rows, '/userdata')
+    require(data['kind'] == 'ext4' and 'rw' in data['options'], 'userdata is not rw ext4')
+    require(os.path.realpath(data['source']) == '/dev/mmcblk0p39', 'wrong userdata block')
+    require(uuid_of('/dev/mmcblk0p36') == SYSTEM_UUID, 'wrong system UUID')
+    require(Path('/sys/class/block/mmcblk0p36/ro').read_text().strip() == '1',
+            'physical system block must remain readonly')
+    safe_path('/userdata/print3d-platform', directory=True, mode=0o700)
+    safe_path('/userdata/print3d-platform/state', directory=True, mode=0o700)
+    safe_path(STATE, mode=0o600)
+    state = json.loads(STATE.read_text())
+    expected_userdata_uuid = str(state.get('userdata_uuid', ''))
+    require(bool(UUID_RE.match(expected_userdata_uuid)), 'invalid state userdata UUID')
+    require(state.get('base_id') == BASE_ID and state.get('system_uuid') == SYSTEM_UUID,
+            'unpaired software layer')
+    require(uuid_of('/dev/mmcblk0p39') == expected_userdata_uuid, 'wrong userdata UUID')
+    for name in DIRECTORIES:
+        s = safe_path('/userdata/' + name, directory=True)
+        require(s.st_dev == os.stat('/userdata').st_dev, 'upper/work not on userdata')
+        require(s.st_ino == state['directories'][name]['inode'], 'upper/work identity changed')
+    physical = os.stat('/dev/mmcblk0p36').st_rdev
+    device = '{}:{}'.format(os.major(physical), os.minor(physical))
+    visible = [r for r in rows if r['device'] == device]
+    require(all('ro' in r['options'] for r in visible), 'visible physical system is writable')
+    result.update(userdata=data, physical_block_readonly=True,
+                  visible_physical_mounts=visible,
+                  userdata_free_bytes=os.statvfs('/userdata').f_bavail * os.statvfs('/userdata').f_frsize)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('action', choices=['check', 'boot'])
+    args = parser.parse_args()
+    require(os.geteuid() == 0, 'root required')
+    before = inspect()
+    calls = 0
+    if args.action == 'boot' and before['decision'] == 'native_userdata_overlay':
+        if 'ro' in before['root']['options']:
+            subprocess.run(['/bin/mount', '-o', 'remount,rw', '/'], check=True, timeout=10)
+            calls = 1
+        after = inspect()
+        require('rw' in after['root']['options'], 'overlay remained readonly')
+    else:
+        after = before
+    print(json.dumps(dict(before=before, after=after, overlay_remount_calls=calls,
+                          physical_remount_calls=0), ensure_ascii=True))
+
+
+if __name__ == '__main__':
+    main()
