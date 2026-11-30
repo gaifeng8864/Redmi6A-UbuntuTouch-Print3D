@@ -34,3 +34,37 @@
 ## 开源协议
 
 本项目基于 **GNU General Public License v3.0 (GPL-3.0-or-later)** 开源。
+
+# Redmi 6A (cactus) Ubuntu Touch Print3D
+
+An open-source project for a 3D printing control terminal based on Ubuntu Touch, designed specifically for the **Xiaomi Redmi 6A (`cactus` / MT6765 / ARM64)** and featuring the full Klipper software suite (**Milestone v2.1**).
+
+## Key Features
+
+- **Native Klipper Suite (No Source Code Modifications Required):** Fully supports Klipper, Moonraker, Fluidd, KlipperScreen, and Crowsnest. It is entirely compatible with the standard KIAUH installation, upgrade, uninstallation, and reinstallation processes—no modifications to the original source code are needed.
+- **Plug-and-Play Support for Various Printer Mainboards:**
+- Native USB CDC-ACM (`/dev/ttyACM*`): Supports boards based on STM32, RP2040, LPC1768/1769, Duet, etc.
+- USB-to-Serial (`/dev/ttyUSB*`, added in v2.1): Supports `usbserial`, `ch341` (CH340/CH341), `cp210x` (CP2102/CP2104), `ftdi_sio` (FT232), and `pl2303` (PL2303). All are standardized via native `udev` rules to `root:dialout 0660`.
+- **System-Level Integration:** All system adaptations are implemented directly within the physical `system` partition (including a UUID-guard for cross-device compatibility via `/usr/libexec/print3d-overlay-root-rw`, along with `99-reduce-swap.conf`, `99-print3d-usb-otg-pm.rules`, `UPower.conf`, `sitecustomize.py`, etc.). This approach eliminates reliance on external scripts stored in the `userdata` partition. - **Ready to Use**: The image retains the `Print3D` (UID/GID `32012`) and `phablet` (UID/GID `32011`) user accounts, along with standard base configurations. Simply flash the image, configure your Wi-Fi connection during the initial setup, and import your custom Klipper configuration file to get started.
+
+## Quick Start (Flash via TWRP 3.7.0_9-0)
+
+1. Visit the **Releases** section of this repository to download `UbuntuTouch-Redmi6A-Print3D-TWRP-v2.1.zip` and `SHA256SUMS.txt`, then verify the SHA256 checksum.
+2. Copy the ZIP file to the device's `/sdcard` or a MicroSD card, boot into **TWRP 3.7.0_9-0**, and select **Install** to flash the image.
+3. Once the flash is complete, reboot into Ubuntu Touch. Pull down the status bar from the top, tap **Wi-Fi Settings**, and connect to a 2.4GHz Wi-Fi network.
+4. Upload your `printer.cfg` file via the Fluidd web interface or SSH (port `22` over Wi-Fi / port `8022` via USB RNDIS; default account: `Print3D`, password: `123456`). Execute `FIRMWARE_RESTART` to begin printing.
+
+## Known Limitations
+
+- The `/lib/systemd/system/charger.target` file remains at its default configuration. **Do not connect the device to a computer or a 5V charger while it is powered off**, as this will trigger a boot loop into "charging mode." (Note: Powering the device via the printer's power supply—connected through the battery interface—while using a USB OTG host to connect to the mainboard works perfectly.)
+- When switching from OTG host mode back to a direct USB connection with a computer, the initial RNDIS handshake may occasionally time out; simply unplug and reconnect the USB cable to resolve this. ## Repository Structure
+
+- `docs/`: System architecture, version evolution, and Milestone v2.1 acceptance report
+- `system-overlay/`: Configuration and source code for the "guard" mechanism on the physical `system` partition
+- `installer/`: TWRP 3.7.0_9-0 `update-binary` and build scripts for the installation package
+- `kernel-modules/`: Compilation instructions and SHA256 manifest for USB-to-serial kernel modules
+- `releases/v2.1/`: Release metadata and checksum manifest for v2.1
+
+## Open Source License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0-or-later)**.
