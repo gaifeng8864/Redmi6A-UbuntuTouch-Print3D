@@ -1,0 +1,39 @@
+{
+  "milestone": "v2.2-universal-clean-py311-dualpower-perf",
+  "built_at": "2026-12-25",
+  "partitions": {
+    "boot": {
+      "raw_bytes": 67108864,
+      "raw_sha256": "2d85ab40db2aea5b693ac2faef7c636d8458001bbd1d4e4b5068c06e6e172f4d",
+      "payload_bytes": 16924672,
+      "payload_sha256": "479bcb5a2b9c72022b00af2f50bd705fc3566b2e760254557da4982c2a7e7c8f"
+    },
+    "vendor": {
+      "raw_bytes": 805306368,
+      "raw_sha256": "5489b3fb209514e4f95572f490a105174615a922f47c569e146194ed1005fd56",
+      "gz_bytes": 138378613,
+      "gz_sha256": "4d3ed93c5f308663c5374eeb1c6b5f3d08a9ee99efdeeb862a66e5e2a9393fe5"
+    },
+    "system": {
+      "raw_bytes": 2684354560,
+      "raw_sha256": "a02a5335e05016b86f0c9fdc73caba46ced7282259174032f38ec74ea8971ee0",
+      "gz_bytes": 925150067,
+      "gz_sha256": "460fd3c3e01b07c46675064ddc850e4754c585e0bc71e913f98437bcbeaa8965"
+    }
+  },
+  "userdata": {
+    "tar_gz_bytes": 588960727,
+    "tar_gz_sha256": "14b19e0ac7a1432142c30f6aa44357fda46df198298711dd2a7fc9d37a834cd7",
+    "member_count": 40286,
+    "sanitized_removed_count": 124
+  },
+  "recommended_twrp": {
+    "filename": "twrp-3.7.0_9-0-cactus-aio-fix-v1.img",
+    "note": "Includes aio_compat=1 USB ADB fix for stable large-file transfer",
+    "sha256": "f54d1043f3a4017091326ceaada3f09e64d0b8a44fb85b6e617246151741af0e",
+    "bytes": 28817408
+  },
+  "zip_name": "UbuntuTouch-Redmi6A-Print3D-TWRP-v2.2.zip",
+  "zip_bytes": 1670451736,
+  "zip_sha256": "197b0d6fb2605435913ac344dc95f4572e0644de23ecd4064c03049291f6cb18"
+}

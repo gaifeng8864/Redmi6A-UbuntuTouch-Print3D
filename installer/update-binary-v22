@@ -1,0 +1,199 @@
+#!/sbin/sh
+#
+# Redmi 6A (cactus) Print3D Universal Clean TWRP Installer (Milestone v2.2)
+# Adapted & Verified for TWRP 3.7.0_9-0 (aio_compat=1 recommended):
+#  - Exact member unzip (no wildcard unzip)
+#  - Explicit /sbin/gzip pipe & portable GNU tar 1.30 (--numeric-owner --xattrs)
+#  - Dynamic target userdata UUID & rootfs-overlay inode binding
+#  - Blank-phone compatible (works after full format of boot/vendor/system/cache/userdata)
+#
+set -eu
+export TMPDIR=/tmp
+
+OUTFD="${2:-}"
+ZIP="${3:-}"
+
+ui_print() {
+    if [ -n "$OUTFD" ] && [ -e "/proc/self/fd/$OUTFD" ] && echo "ui_print $1" > "/proc/self/fd/$OUTFD" 2>/dev/null; then
+        echo "ui_print" > "/proc/self/fd/$OUTFD" 2>/dev/null || true
+    else
+        echo "$1"
+    fi
+}
+
+abort() {
+    ui_print "[!] ERROR: $1"
+    exit "${2:-1}"
+}
+
+ui_print "=============================================="
+ui_print "   Redmi 6A Print3D Klipper OS Installer      "
+ui_print "      Milestone v2.2 (Clean Universal)        "
+ui_print "=============================================="
+
+if [ ! -f /sbin/recovery ] && [ ! -f /system/bin/recovery ] && ! grep -qi "twrp" /etc/recovery.fstab 2>/dev/null; then
+    abort "Not running inside TWRP Recovery!"
+fi
+
+[ -n "$ZIP" ] && [ -f "$ZIP" ] || abort "Package path missing: $ZIP"
+
+find_block_device() {
+    label="$1"
+    for p in "/dev/block/platform/bootdevice/by-name/$label" \
+             "/dev/block/bootdevice/by-name/$label" \
+             "/dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name/$label"; do
+        if [ -b "$p" ]; then
+            readlink -f "$p" 2>/dev/null || echo "$p"
+            return 0
+        fi
+    done
+    case "$label" in
+        boot)     echo "/dev/block/mmcblk0p28" ;;
+        vendor)   echo "/dev/block/mmcblk0p35" ;;
+        system)   echo "/dev/block/mmcblk0p36" ;;
+        userdata) echo "/dev/block/mmcblk0p39" ;;
+        *) return 1 ;;
+    esac
+}
+
+is_mounted() {
+    grep -q " $1 " /proc/mounts
+}
+
+get_fs_uuid() {
+    u=$(/sbin/tune2fs -l "$1" 2>/dev/null | sed -n 's/^Filesystem UUID:[[:space:]]*//p' | head -n 1)
+    if [ -z "$u" ]; then
+        u=$(/sbin/blkid "$1" 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -n 1)
+    fi
+    echo "$u"
+}
+
+BOOT_DEV=$(find_block_device "boot") || abort "boot device probe failed"
+VENDOR_DEV=$(find_block_device "vendor") || abort "vendor device probe failed"
+SYS_DEV=$(find_block_device "system") || abort "system device probe failed"
+DATA_DEV=$(find_block_device "userdata") || abort "userdata device probe failed"
+
+[ -b "$BOOT_DEV" ] || abort "Not a block device: $BOOT_DEV"
+[ -b "$VENDOR_DEV" ] || abort "Not a block device: $VENDOR_DEV"
+[ -b "$SYS_DEV" ] || abort "Not a block device: $SYS_DEV"
+[ -b "$DATA_DEV" ] || abort "Not a block device: $DATA_DEV"
+
+ui_print "[+] Boot:     $BOOT_DEV"
+ui_print "[+] Vendor:   $VENDOR_DEV"
+ui_print "[+] System:   $SYS_DEV"
+ui_print "[+] Userdata: $DATA_DEV"
+
+ui_print "[*] Unmounting system / vendor if active..."
+for m in /system /system_root /vendor "$SYS_DEV" "$VENDOR_DEV"; do
+    umount "$m" 2>/dev/null || true
+done
+
+ui_print "[*] Ensuring /data is mounted rw..."
+if ! is_mounted "/data"; then
+    mkdir -p /data
+    mount -t ext4 "$DATA_DEV" /data 2>/dev/null || mount /data 2>/dev/null || abort "Failed to mount /data!"
+fi
+is_mounted "/data" || abort "/data not mounted!"
+
+STAGE_DIR="/data/_p3d_v22_stage"
+rm -rf "$STAGE_DIR"
+mkdir -p "$STAGE_DIR/tools" "$STAGE_DIR/images"
+
+ui_print "[*] Extracting portable GNU tar (exact member path, no wildcard)..."
+unzip -o "$ZIP" "tools/portable-gnu-tar.tar.gz" -d "$STAGE_DIR" >/dev/null 2>&1 || abort "Failed to extract portable-gnu-tar.tar.gz"
+[ -f "$STAGE_DIR/tools/portable-gnu-tar.tar.gz" ] || abort "Missing extracted portable-gnu-tar.tar.gz"
+( cd "$STAGE_DIR/tools" && /sbin/gzip -dc portable-gnu-tar.tar.gz | tar -xf - ) || abort "Failed to unpack GNU tar"
+chmod 755 "$STAGE_DIR/tools/ld-linux-aarch64.so.1" "$STAGE_DIR/tools/tar"
+"$STAGE_DIR/tools/ld-linux-aarch64.so.1" --library-path "$STAGE_DIR/tools" "$STAGE_DIR/tools/tar" --version >/dev/null 2>&1 || abort "Portable GNU tar self-test failed"
+
+run_gtar() {
+    "$STAGE_DIR/tools/ld-linux-aarch64.so.1" --library-path "$STAGE_DIR/tools" "$STAGE_DIR/tools/tar" "$@"
+}
+
+ui_print "[*] Flashing Boot v4 Kernel (64 MiB: data=ordered,noatime + KPOC V4)..."
+unzip -p "$ZIP" "images/boot.img" | dd of="$BOOT_DEV" bs=1048576 2>/dev/null || abort "Failed to write boot.img"
+sync
+sha_boot_line=$(dd if="$BOOT_DEV" bs=1048576 count=64 2>/dev/null | sha256sum)
+[ "${sha_boot_line%% *}" = "2d85ab40db2aea5b693ac2faef7c636d8458001bbd1d4e4b5068c06e6e172f4d" ] || abort "Boot SHA mismatch after flash!"
+ui_print "[+] Boot verified OK."
+
+ui_print "[*] Staging & Flashing Vendor (768 MiB)..."
+unzip -o "$ZIP" "images/vendor.img.gz" -d "$STAGE_DIR" >/dev/null 2>&1 || abort "Failed to extract vendor.img.gz"
+/sbin/gzip -dc "$STAGE_DIR/images/vendor.img.gz" | dd of="$VENDOR_DEV" bs=1048576 2>/dev/null || abort "Failed to flash vendor"
+rm -f "$STAGE_DIR/images/vendor.img.gz"
+sync
+mkdir -p /tmp/_v22_ro_v
+mount -t ext4 -o ro,noload "$VENDOR_DEV" /tmp/_v22_ro_v || abort "Vendor RO mount check failed"
+umount /tmp/_v22_ro_v && rmdir /tmp/_v22_ro_v
+ui_print "[+] Vendor flashed & verified OK."
+
+ui_print "[*] Staging & Flashing Ubuntu System v2.2 (2.5 GiB)..."
+unzip -o "$ZIP" "images/system.img.gz" -d "$STAGE_DIR" >/dev/null 2>&1 || abort "Failed to extract system.img.gz"
+/sbin/gzip -dc "$STAGE_DIR/images/system.img.gz" | dd of="$SYS_DEV" bs=1048576 2>/dev/null || abort "Failed to flash system"
+rm -rf "$STAGE_DIR/images"
+sync
+mkdir -p /tmp/_v22_ro_s
+mount -t ext4 -o ro,noload "$SYS_DEV" /tmp/_v22_ro_s || abort "System RO mount check failed"
+for req in \
+    /tmp/_v22_ro_s/usr/libexec/print3d-overlay-root-rw \
+    /tmp/_v22_ro_s/lib/systemd/system/charger.target \
+    /tmp/_v22_ro_s/usr/local/sbin/print3d-perf-tune \
+    /tmp/_v22_ro_s/usr/local/sbin/print3d-power-mode \
+    /tmp/_v22_ro_s/usr/local/sbin/print3d-udisk \
+    /tmp/_v22_ro_s/usr/local/bin/virtualenv \
+    /tmp/_v22_ro_s/etc/print3d/power-mode; do
+    [ -e "$req" ] || { umount /tmp/_v22_ro_s; abort "Missing v2.2 system marker: $req"; }
+done
+umount /tmp/_v22_ro_s && rmdir /tmp/_v22_ro_s
+SYS_UUID=$(get_fs_uuid "$SYS_DEV")
+[ "$SYS_UUID" = "956c3bab-dddf-423a-bb00-92d5dfe8bacb" ] || abort "Unexpected system UUID: $SYS_UUID"
+ui_print "[+] System v2.2 flashed & verified OK."
+
+ui_print "[*] Cleaning old Ubuntu Touch /userdata directories (preserving /data/media)..."
+for old in android-data cache print3d-platform redmi6a-ip-settings-v1 rootfs-overlay rootfs-overlay-workdir system-data user-data backups local; do
+    rm -rf "/data/$old"
+done
+mkdir -p /data/media
+
+ui_print "[*] Deploying sanitized Print3D v2.2 Userdata payload..."
+unzip -p "$ZIP" "payload/userdata.tar.gz" | /sbin/gzip -dc | run_gtar --numeric-owner --xattrs --xattrs-exclude='security.selinux' -xpf - -C /data/ || abort "Failed to extract userdata.tar.gz"
+
+ui_print "[*] Binding overlay-baseline.json to target device userdata UUID & inodes..."
+DATA_UUID=$(get_fs_uuid "$DATA_DEV")
+[ -n "$DATA_UUID" ] || abort "Failed to resolve target userdata UUID"
+mkdir -p /data/rootfs-overlay /data/rootfs-overlay-workdir /data/redmi6a-ip-settings-v1/changes
+chown 0:0 /data/rootfs-overlay /data/rootfs-overlay-workdir
+chmod 0755 /data/rootfs-overlay /data/rootfs-overlay-workdir
+OV_INO=$(/sbin/stat -c %i /data/rootfs-overlay)
+WK_INO=$(/sbin/stat -c %i /data/rootfs-overlay-workdir)
+[ -n "$OV_INO" ] && [ -n "$WK_INO" ] || abort "Failed to stat rootfs-overlay inodes"
+
+mkdir -p /data/print3d-platform/state
+chmod 0700 /data/print3d-platform /data/print3d-platform/state
+chown 0:0 /data/print3d-platform /data/print3d-platform/state
+
+printf '{"base_id":"print3d-platform-20261104-dfda86ca","system_uuid":"956c3bab-dddf-423a-bb00-92d5dfe8bacb","userdata_uuid":"%s","initial_dpkg_sha256":"dbb414169eb7bbab91de07e825b324f6ea22fb7fa162fb084a6ee4626f12c83c","directories":{"rootfs-overlay":{"inode":%s},"rootfs-overlay-workdir":{"inode":%s}}}\n' "$DATA_UUID" "$OV_INO" "$WK_INO" > /data/print3d-platform/state/overlay-baseline.json
+chown 0:0 /data/print3d-platform/state/overlay-baseline.json
+chmod 0600 /data/print3d-platform/state/overlay-baseline.json
+
+[ -d /data/user-data/Print3D/klipper ] || abort "Missing Print3D klipper repo after extract"
+[ -x /data/user-data/Print3D/.local/opt/cpython-3.11/bin/python3.11 ] || abort "Missing bundled Python 3.11 runtime"
+[ -L /data/user-data/Print3D/klippy-env/bin/python ] || [ -x /data/user-data/Print3D/klippy-env/bin/python ] || abort "Missing klippy-env Python"
+[ -L /data/user-data/Print3D/moonraker-env/bin/python ] || [ -x /data/user-data/Print3D/moonraker-env/bin/python ] || abort "Missing moonraker-env Python"
+[ -L /data/user-data/Print3D/.KlipperScreen-env/bin/python ] || [ -x /data/user-data/Print3D/.KlipperScreen-env/bin/python ] || abort "Missing KlipperScreen-env Python"
+[ -f /data/system-data/etc/ufw/ufw.conf ] || abort "Missing UFW config"
+[ -c /data/rootfs-overlay/usr/lib/aarch64-linux-gnu/NetworkManager/libnm-vpn-plugin-openvpn.so ] || abort "Missing whiteout char device verification"
+
+rm -rf "$STAGE_DIR"
+sync
+
+ui_print "=============================================="
+ui_print "   INSTALLATION COMPLETED & VERIFIED PASSED   "
+ui_print "=============================================="
+ui_print "[+] Next Steps After Reboot:"
+ui_print "    1. Connect Wi-Fi in Settings (or USB RNDIS 10.15.19.82:8022)"
+ui_print "    2. Change Print3D default password via 'passwd'"
+ui_print "    3. Upload printer.cfg via Fluidd/SSH"
+ui_print "    4. For battery-removed 4.2V DC hosts: sudo print3d-power-mode dc42v"
+ui_print "=============================================="
+exit 0
